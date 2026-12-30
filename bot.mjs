@@ -10,7 +10,7 @@ if (!TELEGRAM_BOT_TOKEN || !TELEGRAM_CHAT_ID || !GEMINI_API_KEY) {
   process.exit(1);
 }
 
-const MODEL = "gemini-2.5-flash";
+const MODEL = "gemini-3.5-flash-lite";
 
 async function generateBrief() {
   const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Baghdad" });
