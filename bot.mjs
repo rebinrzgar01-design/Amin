@@ -1,5 +1,7 @@
-// SII — دەزگای زیرەکیی زیوی سلێمانی (Daily Telegram Bot)
-// Runs on Node 20+ via GitHub Actions with ZERO external npm packages.
+// SII — دەزگای زیرەکیی زیوی سلێمانی (Live RSS + Gemini Telegram Bot)
+// Zero external npm packages. Uses Node 20+ built-in fetch().
+// Fetches FREE real-time Google News RSS headlines (World Wars, Silver/Gold, Iraq Economy/USD-IQD)
+// and sends them to gemini-3.5-flash-lite to produce a verified Kurdish Sorani Telegram brief.
 
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID;
@@ -12,20 +14,89 @@ if (!TELEGRAM_BOT_TOKEN || !TELEGRAM_CHAT_ID || !GEMINI_API_KEY) {
 
 const MODEL = "gemini-3.5-flash-lite";
 
-async function generateBrief() {
-  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Baghdad" });
+const RSS_FEEDS = [
+  {
+    name: "شەڕ و جیۆسیاسەتی جیهان",
+    url: "https://news.google.com/rss/search?q=Iran+OR+Cuba+OR+Ukraine+OR+Sudan+OR+Israel+OR+Lebanon+OR+Mexico+war+when:1d&hl=en-US&gl=US&ceid=US:en",
+    limit: 6
+  },
+  {
+    name: "بازاڕی زێڕ و زیو و فیدراڵ",
+    url: "https://news.google.com/rss/search?q=%22silver+price%22+OR+%22gold+price%22+OR+XAG+OR+XAU+OR+%22Fed+minutes%22+OR+Brent+when:1d&hl=en-US&gl=US&ceid=US:en",
+    limit: 5
+  },
+  {
+    name: "ئابووریی عێراق و دینار",
+    url: "https://news.google.com/rss/search?q=Iraq+dinar+OR+Iraq+economy+OR+%22Central+Bank+of+Iraq%22+OR+Iraq+oil+when:3d&hl=en-US&gl=US&ceid=US:en",
+    limit: 5
+  }
+];
+
+function decodeXml(str = "") {
+  return str
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .trim();
+}
+
+async function fetchRssItems(feed) {
+  try {
+    const res = await fetch(feed.url, { headers: { "User-Agent": "Mozilla/5.0" } });
+    if (!res.ok) return [];
+    const xml = await res.text();
+    const items = [];
+    const matches = xml.matchAll(/<item>([\s\S]*?)<\/item>/g);
+    for (const m of matches) {
+      const block = m[1];
+      const title = decodeXml((block.match(/<title>([\s\S]*?)<\/title>/) || [])[1] || "");
+      const pubDate = decodeXml((block.match(/<pubDate>([\s\S]*?)<\/pubDate>/) || [])[1] || "");
+      const source = decodeXml((block.match(/<source[^>]*>([\s\S]*?)<\/source>/) || [])[1] || "");
+      if (title) {
+        items.push(`- [${source || "News"}] ${title} (${pubDate})`);
+      }
+      if (items.length >= feed.limit) break;
+    }
+    return items;
+  } catch (err) {
+    console.warn(`RSS fetch failed for ${feed.name}:`, err.message);
+    return [];
+  }
+}
+
+async function gatherLiveNews() {
+  const sections = [];
+  for (const feed of RSS_FEEDS) {
+    const items = await fetchRssItems(feed);
+    sections.push(`### ${feed.name}\n${items.length ? items.join("\n") : "- هیچ هەواڵێکی نوێ لە RSS دەست نەکەوت."}`);
+  }
+  return sections.join("\n\n");
+}
+
+async function generateBrief(liveNewsText) {
+  const today = new Date().toLocaleString("en-GB", {
+    timeZone: "Asia/Baghdad",
+    dateStyle: "short",
+    timeStyle: "short"
+  });
+
   const prompt = `تۆ «ئەمین (11)» سەرپەرشتیاری گشتیی «SII — دەزگای زیرەکیی زیوی سلێمانی»یت.
-ڕێکەوتی ئەمڕۆ: ${today}.
-بە کوردیی سۆرانیی ستاندارد (ڕێنووسی 2026، ژمارەی ئینگلیزی 0-9 و %، بێ مارکداونی ** و # و خشتە)، ڕاپۆرتی ڕۆژانەی خێرا و پشتبەستوو بە باوەڕپێکراوترین سەرچاوەکان (Reuters، AP، CBI، IEA، Trading Economics) ئامادە بکە:
+کاتی ئێستا لە سلێمانی (GMT+3): ${today}.
 
+ئەمانە هەواڵی ڕاستەوخۆ و تازەی RSS ی ئەمڕۆن — تەنها لەسەر بنەمای ئەم هەواڵانە بنووسە و هیچ نرخ یان ژمارەیەک لە خۆتەوە دروست مەکە:
+${liveNewsText}
+
+ڕاپۆرتەکە بە کوردیی سۆرانیی ستاندارد (ڕێنووسی 2026، ژمارەی ئینگلیزی 0-9 و %، بێ مارکداونی ** و #) بنووسە:
 1. گڵۆپی بڕیاری ئەمڕۆ (سەوز / زەرد / سوور) و هۆکارەکەی لە 2 دێڕدا.
-2. نرخی ئێستای زیو (XAG/USD) و زێڕ (XAU/USD) بە $/oz و $/kg (1 kg = 32.1507 oz)، پێنوێنی دۆلار (DXY)، نەوتی برێنت، و سپرێدی ئاساییی سلێمانی ($1–$2/kg).
-3. گرنگترین هەواڵی 24 کاتژمێری ڕابردوو لەسەر شەڕە جیهانییەکان (ڕۆژهەڵاتی ناوەڕاست، ڕووسیا و ئۆکرانیا، کوبا و ئەمریکا، سوودان، مەکسیک) و لێدوانە کتوپڕەکانی سەرۆکی ئەمریکا.
-4. بەشی «هەواڵە شاردراوە و کەم-باسکراوەکان» (2 خاڵی پشتڕاستکراو).
-5. ئابووریی عێراق، هەڵاوسان و نرخی دۆلار بەرامبەر دینار (فەرمیی CBI بەرامبەر بازاڕی هاوتەریبی بەغدا، هەولێر، سلێمانی).
-6. ئایا ئەمڕۆ پێویستی بە ڤیتۆی 30–45 خولەک هەیە لە دەوری هەواڵی گەورە (وەک فیدراڵ) یان نا؟
+2. پوختەی گرنگترین هەواڵەکانی جەنگ و جیۆسیاسەتی ئەمڕۆ (تەنها لە هەواڵەکاندا).
+3. پوختەی بازاڕی زێڕ، زیو، نەوت و فیدراڵ (تەنها ئەو نرخانەی لە هەواڵەکاندا هەن؛ بیرخستنەوەی سپرێدی ئاساییی سلێمانی $1–$2/kg و 1 kg = 32.1507 oz).
+4. بەشی «ئابووریی عێراق و دۆلار/دینار» (پوختەی هەواڵەکان).
+5. ئایا بەپێی ئەم هەواڵانە پێویست بە وەستانی 30–45 خولەک هەیە یان نا؟
 
-یاسای ڕاستگۆیی: هەرگیز قازانجی گەرەنتیکراو مەڵێ، هیچ ژمارەیەک مەتەنە، و کورت و کاریگەر بینووسە.`;
+یاسای ڕاستگۆیی: هەرگیز قازانجی گەرەنتیکراو مەڵێ و ئەگەر لە هەواڵەکاندا نرخێک دیار نەبوو بە ڕوونی بنووسە «لە هەواڵەکاندا نەهاتووە».`;
 
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${encodeURIComponent(GEMINI_API_KEY)}`;
 
@@ -54,12 +125,11 @@ async function generateBrief() {
 }
 
 async function sendTelegramMessage(text) {
-  const MAX = 3900; // Telegram limit is 4096 chars
+  const MAX = 3900;
   const chunks = [];
   for (let i = 0; i < text.length; i += MAX) {
     chunks.push(text.slice(i, i + MAX));
   }
-
   for (const chunk of chunks) {
     const res = await fetch(
       `https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage`,
@@ -82,8 +152,10 @@ async function sendTelegramMessage(text) {
 
 (async () => {
   try {
-    console.log("Generating daily SII brief...");
-    const brief = await generateBrief();
+    console.log("Fetching live RSS news...");
+    const liveNews = await gatherLiveNews();
+    console.log("Generating verified SII brief...");
+    const brief = await generateBrief(liveNews);
     await sendTelegramMessage(brief);
     console.log("Sent to Telegram successfully!");
   } catch (err) {
