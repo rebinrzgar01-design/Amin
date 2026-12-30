@@ -1,0 +1,26 @@
+name: SII Daily Telegram Brief
+
+on:
+  schedule:
+    # 05:00 UTC = 08:00 AM Sulaymaniyah (UTC+3)
+    - cron: '0 5 * * *'
+  workflow_dispatch: # Allows manual 1-click test run
+
+jobs:
+  send-brief:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run SII Telegram Bot
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node bot.mjs
