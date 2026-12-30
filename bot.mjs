@@ -34,7 +34,6 @@ async function generateBrief() {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       contents: [{ role: "user", parts: [{ text: prompt }] }],
-      tools: [{ google_search: {} }],
       generationConfig: { temperature: 0.2 }
     })
   });
